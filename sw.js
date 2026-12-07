@@ -1,4 +1,4 @@
-const name = 'murrays-launcher-v11';
+const name = 'murrays-launcher-v12';
 const assets = ['./', './index.html', './styles.css', './launcher.js', './manifest.webmanifest', './icon-192.png', './icon-512.png',
   "./icons/biteatlas.png",
   "./icons/boat-inventory-demo.png",
@@ -12,6 +12,7 @@ const assets = ['./', './index.html', './styles.css', './launcher.js', './manife
   "./icons/job-jar.png",
   "./icons/oc-performance.png",
   "./icons/paddle-pack.png",
+  "./icons/paddling-workout-library.png",
   "./icons/paddletrack-web.png",
   "./icons/pick-the-firm.png",
   "./icons/plants-in-our-yard.png",

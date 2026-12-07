@@ -1,4 +1,4 @@
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 const SYNC_STORAGE = 'murrays-app-launcher-sync';
 const search = document.querySelector('#search');
 const main = document.querySelector('main');
@@ -125,10 +125,15 @@ function renderApps(snapshot) {
     link.className = 'app';
     link.href = url.href;
     link.textContent = app.title;
-    if (/^paddle\s*pack$/i.test(app.title.trim())) {
+    const iconPath = /^paddle\s*pack$/i.test(app.title.trim())
+      ? './icons/paddle-pack.png'
+      : url.hostname === 'paddling-workout-library.chalmersfamily.workers.dev'
+        ? './icons/paddling-workout-library.png'
+        : null;
+    if (iconPath) {
       const icon = document.createElement('img');
       icon.className = 'tile-icon';
-      icon.src = './icons/paddle-pack.png';
+      icon.src = iconPath;
       icon.width = 40;
       icon.height = 40;
       icon.alt = '';
