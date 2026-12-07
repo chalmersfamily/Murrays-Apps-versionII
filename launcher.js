@@ -1,4 +1,4 @@
-const VERSION = '1.3.2';
+const VERSION = '1.3.3';
 const SYNC_STORAGE = 'murrays-app-launcher-sync';
 const search = document.querySelector('#search');
 const main = document.querySelector('main');
