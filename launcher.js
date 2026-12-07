@@ -1,13 +1,19 @@
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const SYNC_STORAGE = 'murrays-app-launcher-sync';
 const search = document.querySelector('#search');
-const sections = [...document.querySelectorAll('main section')];
-const customApps = document.querySelector('#custom-apps .tiles');
+const main = document.querySelector('main');
+const sectionNodes = new Map([...main.querySelectorAll('section')].map(node => [node.getAttribute('aria-labelledby'), node]));
+const defaults = [...sectionNodes].map(([id, node]) => ({ id, title: node.querySelector('h2').textContent }));
+let layout = { sections: defaults, redirects: {} };
+let sections = [...sectionNodes.values()];
+let sectionSync = false;
+const sectionsDialog = document.querySelector('#sections-dialog');
+const sectionsForm = document.querySelector('#sections-form');
 const syncDialog = document.querySelector('#sync-dialog');
 const editDialog = document.querySelector('#edit-dialog');
 const editForm = document.querySelector('#edit-form');
 const builtInLinks = new Map([...document.querySelectorAll('[data-app-id]')]
-  .map(link => ['built-in:' + link.dataset.appId, { link, originalUrl: link.href }]));
+  .map(link => ['built-in:' + link.dataset.appId, { link, originalUrl: link.href, tile: link.closest('.tile'), section: link.closest('section').getAttribute('aria-labelledby') }]));
 let editingAppId = null;
 const addDialog = document.querySelector('#add-dialog');
 const syncForm = document.querySelector('#sync-form');
@@ -29,26 +35,46 @@ function filterApps() {
         .map(node => node.textContent).join(' ').toLocaleLowerCase();
       tile.hidden = !words.every(word => text.includes(word));
     }
-    section.hidden = tiles.every(tile => tile.hidden);
+    section.hidden = (Boolean(search.value.trim()) || section.id === 'custom-apps') && tiles.every(tile => tile.hidden);
   }
-  document.querySelector('#empty').hidden = !sections.every(section => section.hidden);
+  document.querySelector('#empty').hidden = !search.value.trim() || !sections.every(section => section.hidden);
+}
+
+function resolveSection(id) {
+  return layout.redirects[id] || id;
+}
+
+function fillSections(select, selected, excluded) {
+  select.replaceChildren(...layout.sections.filter(({ id }) => id !== excluded)
+    .map(({ id, title }) => new Option(title, id)));
+  if (selected) select.value = selected;
+}
+
+function requireSectionSync() {
+  if (!sectionSync) throw new Error('Update the app sync Worker to save section changes.');
 }
 
 function addEditButton(link, id) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'edit-link';
-  button.textContent = 'Edit link';
-  button.setAttribute('aria-label', 'Edit link for ' + link.textContent);
+  button.textContent = 'Edit';
+  button.setAttribute('aria-label', 'Edit ' + link.textContent);
   button.addEventListener('click', () => {
     if (!connection) {
       showSync();
       return;
     }
     editingAppId = id;
-    editForm.elements.url.value = link.href;
+    const fields = editForm.elements;
+    const webLink = /^https?:/.test(link.href || '');
+    fields.url.closest('label').hidden = !webLink;
+    fields.url.disabled = !webLink;
+    fields.url.required = webLink;
+    fields.url.value = webLink ? link.href : '';
+    fillSections(fields.section, link.closest('section').getAttribute('aria-labelledby'));
     editForm.querySelector('.form-error').textContent = '';
-    document.querySelector('#edit-title').textContent = 'Edit link for ' + link.textContent;
+    document.querySelector('#edit-title').textContent = 'Edit ' + link.textContent;
     editDialog.showModal();
   });
   link.closest('.tile').append(button);
@@ -56,13 +82,39 @@ function addEditButton(link, id) {
 
 for (const [id, { link }] of builtInLinks) addEditButton(link, id);
 
-function renderApps(apps) {
-  const overrides = new Map(apps.filter(app => app.id.startsWith('built-in:'))
-    .map(app => [app.id, app.url]));
-  for (const [id, { link, originalUrl }] of builtInLinks) {
-    link.href = overrides.get(id) || originalUrl;
+function renderApps(snapshot) {
+  const { apps } = snapshot;
+  sectionSync = Boolean(snapshot.layout);
+  layout = snapshot.layout || { sections: defaults, redirects: {} };
+  for (const node of sectionNodes.values()) {
+    node.querySelector('.tiles').replaceChildren();
+    node.remove();
   }
-  const tiles = [];
+  sections = layout.sections.map(({ id, title }) => {
+    if (!sectionNodes.has(id)) {
+      const node = document.createElement('section');
+      const heading = document.createElement('h2');
+      const tiles = document.createElement('ul');
+      node.setAttribute('aria-labelledby', id);
+      heading.id = id;
+      tiles.className = 'tiles';
+      node.append(heading, tiles);
+      sectionNodes.set(id, node);
+    }
+    const node = sectionNodes.get(id);
+    node.querySelector('h2').textContent = title;
+    main.append(node);
+    return node;
+  });
+  function place(tile, id) {
+    sectionNodes.get(resolveSection(id)).querySelector('.tiles').append(tile);
+  }
+  const overrides = new Map(apps.map(app => [app.id, app]));
+  for (const [id, { link, originalUrl, tile, section }] of builtInLinks) {
+    const override = overrides.get(id);
+    if (originalUrl) link.href = override?.url || originalUrl;
+    place(tile, override?.section || section);
+  }
   for (const app of apps) {
     if (app.id.startsWith('built-in:')) continue;
     const url = new URL(app.url);
@@ -75,14 +127,13 @@ function renderApps(apps) {
     link.textContent = app.title;
     tile.append(link);
     addEditButton(link, app.id);
-    tiles.push(tile);
+    place(tile, app.section || 'custom-title');
   }
-  customApps.replaceChildren(...tiles);
   filterApps();
 }
 
 async function syncApps(config, app, method = app ? 'POST' : 'GET') {
-  const response = await fetch(new URL('/apps?include=overrides', config.endpoint), {
+  const response = await fetch(new URL('/apps?include=overrides&layout=1', config.endpoint), {
     method,
     headers: { Authorization: 'Bearer ' + config.key, 'Content-Type': 'application/json' },
     body: app ? JSON.stringify(app) : undefined,
@@ -93,10 +144,13 @@ async function syncApps(config, app, method = app ? 'POST' : 'GET') {
   if (response.status === 401) throw new Error('Check your pairing key.');
   if (method === 'PATCH' && response.status === 405) throw new Error('Update the app sync Worker to enable link editing.');
   if (method === 'PATCH' && response.status === 404) throw new Error('This app could not be found. Refresh the launcher and try again.');
+  if (method === 'PUT' && response.status === 409) throw new Error('That section name is already in use.');
+  if (response.status === 422) throw new Error('Check the selected section and refresh the launcher.');
   if (response.status === 409) throw new Error('That app link already exists.');
   if (!response.ok) throw new Error('App sync is unavailable. Check your connection and try again.');
   const apps = await response.json();
-  if (!Array.isArray(apps)) throw new Error('Check the sync URL.');
+  if (Array.isArray(apps)) return { apps };
+  if (!Array.isArray(apps.apps) || !apps.layout) throw new Error('Check the sync URL.');
   return apps;
 }
 
@@ -169,8 +223,10 @@ bindSubmit(addForm, async fields => {
   if (!title || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
     throw new Error('Enter an app name and a valid web link.');
   }
-  if (pendingApp?.title !== title || pendingApp?.url !== url.href) {
-    pendingApp = { id: crypto.randomUUID(), title, url: url.href };
+  requireSectionSync();
+  const section = fields.section.value;
+  if (pendingApp?.title !== title || pendingApp?.url !== url.href || pendingApp?.section !== section) {
+    pendingApp = { id: crypto.randomUUID(), title, url: url.href, section };
   }
   ++requestNumber;
   const apps = await syncApps(connection, pendingApp);
@@ -184,16 +240,65 @@ bindSubmit(addForm, async fields => {
 });
 
 bindSubmit(editForm, async fields => {
-  const url = new URL(fields.url.value.trim());
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.href.length > 2048) {
-    throw new Error('Enter a valid web link.');
+  requireSectionSync();
+  const app = { id: editingAppId, section: fields.section.value };
+  if (!fields.url.disabled) {
+    const url = new URL(fields.url.value.trim());
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.href.length > 2048) {
+      throw new Error('Enter a valid web link.');
+    }
+    app.url = url.href;
   }
   ++requestNumber;
-  const apps = await syncApps(connection, { id: editingAppId, url: url.href }, 'PATCH');
+  const apps = await syncApps(connection, app, 'PATCH');
   ++requestNumber;
   renderApps(apps);
-  status.textContent = 'Link saved.';
+  status.textContent = 'App saved.';
   editDialog.close();
+});
+
+function updateSectionForm() {
+  const fields = sectionsForm.elements;
+  const operation = fields.operation.value;
+  const deleting = operation === 'delete';
+  fields.section.closest('label').hidden = operation === 'add';
+  fields.title.closest('label').hidden = deleting;
+  fields.title.required = !deleting;
+  fields.destination.closest('label').hidden = !deleting;
+  fields.destination.required = deleting;
+  fields.title.value = operation === 'rename'
+    ? layout.sections.find(({ id }) => id === fields.section.value)?.title || ''
+    : '';
+  fillSections(fields.destination, '', fields.section.value);
+  fields.destination.prepend(new Option('Choose a destination', ''));
+  fields.destination.value = '';
+  sectionsForm.querySelector('button[type="submit"]').textContent = {
+    add: 'Add section', rename: 'Rename section', delete: 'Delete and move apps',
+  }[operation];
+}
+
+sectionsForm.elements.operation.addEventListener('change', updateSectionForm);
+sectionsForm.elements.section.addEventListener('change', updateSectionForm);
+bindSubmit(sectionsForm, async fields => {
+  requireSectionSync();
+  const operation = fields.operation.value;
+  ++requestNumber;
+  const snapshot = await syncApps(connection, {
+    operation, id: fields.section.value, title: fields.title.value.trim(), destination: fields.destination.value,
+  }, 'PUT');
+  ++requestNumber;
+  renderApps(snapshot);
+  status.textContent = { add: 'Section added.', rename: 'Section renamed.', delete: 'Section deleted and apps moved.' }[operation];
+  sectionsDialog.close();
+});
+
+document.querySelector('#manage-sections').addEventListener('click', () => {
+  if (!connection) return showSync();
+  sectionsForm.reset();
+  fillSections(sectionsForm.elements.section);
+  updateSectionForm();
+  sectionsForm.querySelector('.form-error').textContent = '';
+  sectionsDialog.showModal();
 });
 
 search.addEventListener('input', filterApps);
@@ -203,6 +308,7 @@ document.querySelector('#add-app').addEventListener('click', () => {
     showSync();
     return;
   }
+  fillSections(addForm.elements.section, resolveSection('custom-title'));
   addForm.querySelector('.form-error').textContent = '';
   addDialog.showModal();
 });

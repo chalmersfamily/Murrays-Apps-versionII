@@ -5,7 +5,7 @@ body { margin: 0; background: #eef2f4; color: #142a3a; font: 1rem/1.5 system-ui,
 header { background: #142a3a; color: #fff; padding: clamp(2rem, 6vw, 4rem) 0 2rem; border-bottom: 5px solid #57b5a9; }
 h1 { margin: 0 0 1.4rem; font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.07; letter-spacing: -.045em; }
 header label { display: block; margin-bottom: .35rem; }
-input { width: min(100%, 28rem); border: 1px solid #adc7cb; border-radius: .65rem; padding: .7rem .9rem; background: #fff; color: #142a3a; font: inherit; }
+input, select { width: min(100%, 28rem); border: 1px solid #adc7cb; border-radius: .65rem; padding: .7rem .9rem; background: #fff; color: #142a3a; font: inherit; }
 main { padding-block: 1.7rem 3rem; }
 section + section { margin-top: 2rem; }
 h2 { margin: 0 0 .7rem; font-size: 1.25rem; }
@@ -46,9 +46,9 @@ dialog {
 }
 dialog::backdrop { background: rgb(20 42 58 / 60%); }
 dialog label { display: block; margin-bottom: .7rem; }
-dialog input { display: block; width: 100%; margin-top: .2rem; }
+dialog input, dialog select { display: block; width: 100%; margin-top: .2rem; }
 .form-error { color: #9b2525; }
-#custom-apps .app { overflow-wrap: anywhere; }
+.tiles .app { overflow-wrap: anywhere; }
 
 .tile .edit-link {
   position: relative;
