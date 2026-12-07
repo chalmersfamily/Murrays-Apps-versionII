@@ -1,4 +1,4 @@
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const SYNC_STORAGE = 'murrays-app-launcher-sync';
 const search = document.querySelector('#search');
 const main = document.querySelector('main');
@@ -125,6 +125,15 @@ function renderApps(snapshot) {
     link.className = 'app';
     link.href = url.href;
     link.textContent = app.title;
+    if (/^paddle\s*pack$/i.test(app.title.trim())) {
+      const icon = document.createElement('img');
+      icon.className = 'tile-icon';
+      icon.src = './icons/paddle-pack.png';
+      icon.width = 40;
+      icon.height = 40;
+      icon.alt = '';
+      tile.append(icon);
+    }
     tile.append(link);
     addEditButton(link, app.id);
     place(tile, app.section || 'custom-title');
